@@ -13,9 +13,16 @@ var baseStyle = lipgloss.NewStyle().
 	BorderStyle(lipgloss.NormalBorder()).
 	BorderForeground(lipgloss.Color("240"))
 
+const (
+	tableHeight    = 15
+	minTableHeight = 3 // heading, divider and one row
+	frameHeight    = 3 // top and bottom borders and the trailing newline
+)
+
 // model is the model for the table
 type Model struct {
 	table      table.Model
+	rows       []table.Row
 	selectedID string
 	done       bool
 }
@@ -25,6 +32,13 @@ func (m Model) Init() tea.Cmd { return nil }
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		columns, rows := layout(m.rows, msg.Width)
+		m.table.SetColumns(columns)
+		m.table.SetRows(rows)
+		m.setHeight(max(min(tableHeight, msg.Height-frameHeight), minTableHeight))
+	case tea.MouseMsg:
+		m.handleMouse(msg)
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "esc":
@@ -54,21 +68,15 @@ func (m Model) View() string {
 	return baseStyle.Render(m.table.View()) + "\n"
 }
 
-// ShowTableAndSelect shows the table and selects the instance
-func ShowTableAndSelect(rows []table.Row) string {
-	columns := []table.Column{
-		{Title: "Name", Width: 30},
-		{Title: "Instance ID", Width: 20},
-		{Title: "State", Width: 10},
-		{Title: "Type", Width: 12},
-		{Title: "Launched", Width: 19},
-	}
+// newModel builds the styled instance table
+func newModel(rows []table.Row) Model {
+	columns, displayRows := layout(rows, 0)
 
 	t := table.New(
 		table.WithColumns(columns),
-		table.WithRows(rows),
+		table.WithRows(displayRows),
 		table.WithFocused(true),
-		table.WithHeight(15),
+		table.WithHeight(tableHeight),
 	)
 
 	s := table.DefaultStyles()
@@ -83,8 +91,12 @@ func ShowTableAndSelect(rows []table.Row) string {
 		Bold(false)
 	t.SetStyles(s)
 
-	m := Model{table: t}
-	finalModel, err := tea.NewProgram(m).Run()
+	return Model{table: t, rows: rows}
+}
+
+// ShowTableAndSelect shows the table and selects the instance
+func ShowTableAndSelect(rows []table.Row) string {
+	finalModel, err := tea.NewProgram(newModel(rows), tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	if err != nil {
 		fmt.Println("Error running program:", err)
 		os.Exit(1)
